@@ -59,25 +59,50 @@
     return best;
   }
 
+  // Tarefa: aceita data/hora antes ou depois, com ou sem "de":
+  // "me lembra amanhã 9h testar", "lembra de testar", "anota testar amanhã às 9h".
+  const TEMPORAL = String.raw`(?:depois de amanh[aã]|amanh[aã]|hoje|ontem|segunda(?:-feira)?|ter[cç]a(?:-feira)?|quarta(?:-feira)?|quinta(?:-feira)?|sexta(?:-feira)?|s[aá]bado|domingo|dia \d{1,2}(?:\/\d{1,2}(?:\/\d{2,4})?)?|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|(?:[àa]s )?\d{1,2}(?:[:h]\d{2}h?|h| horas?)?|meio[- ]dia)`;
+  function stripTemporal(s) {
+    let prev;
+    do {
+      prev = s;
+      s = s.replace(new RegExp(`^(?:de|pra|para)\\s+(?=${TEMPORAL}(?:\\s|$))`, 'i'), '')
+        .replace(new RegExp(`^${TEMPORAL}(?:\\s+|$)`, 'i'), '')
+        .replace(/^(?:de|pra|para)\s+/i, '')
+        .replace(new RegExp(`\\s+(?:${TEMPORAL})$`, 'i'), '')
+        .trim();
+    } while (s !== prev && s);
+    return s;
+  }
+  function parseTask(text) {
+    const t = text.trim();
+    if (/^(?:lembra|anota|saiba) que\b/i.test(t)) return null; // memória, não tarefa
+    const m = t.match(/^(?:sexta(?:-feira)?[, ]+)?(?:me lembra|me lembre|lembra(?:-me)?|lembre|anota(?: a[ií])?|adiciona(?: uma)? tarefa|cria(?: uma)? tarefa|nova tarefa|tarefa)(?:[: ]+|$)(.*)$/i);
+    if (!m) return null;
+    const tarefa = stripTemporal(m[1].trim().replace(/\.$/, ''));
+    return { tarefa: tarefa || null };
+  }
+
   // Entidades básicas: nome ensinado, tarefa, conta, data/hora pedida.
   function entities(text) {
     const e = {};
     const name = text.match(/meu nome (?:é|e) ([^,.]+)/i);
     if (name) e.nome = name[1].trim();
-    const task = text.match(/(?:me lembra(?: (?:hoje|amanhã|amanha|depois de amanhã|depois de amanha))?(?: (?:às|as) \d{1,2}(?:[:h]\d{2})?h?)? de|anota(?: aí| ai)?|adiciona(?: uma)? tarefa|cria(?: uma)? tarefa|tarefa)[: ]+(.+)/i);
-    if (task && !/^(?:lembra|anota) que/i.test(text.trim()))
-      e.tarefa = task[1].trim().replace(/\.$/, '')
-        .replace(/\s+(?:hoje|amanhã|amanha|depois de amanhã|depois de amanha)(?: (?:às|as) \d{1,2}(?:[:h]\d{2})?h?)?$/i, '')
-        .replace(/\s+(?:às|as) \d{1,2}(?:[:h]\d{2})?h?$/i, '').trim();
-    const hm = norm(text).match(/\b(?:as )?(\d{1,2})h(\d{2})?\b/) || norm(text).match(/\b(\d{1,2}):(\d{2})\b/);
-    if (hm) e.horaMarcada = String(+hm[1]).padStart(2, '0') + ':' + (hm[2] || '00');
-    if (/meio dia/.test(norm(text))) e.horaMarcada = '12:00';
-    const dm = norm(text).match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+    const task = parseTask(text);
+    if (task) { e.taskCommand = true; if (task.tarefa) e.tarefa = task.tarefa; }
+    const nt = norm(text);
+    const hm = nt.match(/\b(?:as )?(\d{1,2})h(\d{2})?\b/) || nt.match(/\b(\d{1,2}):(\d{2})\b/)
+      || nt.match(/\b(?:as )?(\d{1,2}) horas?\b/);
+    if (hm && +hm[1] <= 23) e.horaMarcada = String(+hm[1]).padStart(2, '0') + ':' + (hm[2] || '00');
+    if (/meio dia/.test(nt)) e.horaMarcada = '12:00';
+    const dm = nt.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
     if (dm) e.dataMarcada = dm[0];
-    const wd = norm(text).match(/\b(segunda|terca|quarta|quinta|sexta|sabado|domingo)(?: feira)?\b/);
-    if (wd && !/^sexta/.test(norm(text))) e.diaSemana = wd[1];
-    if (/\d/.test(text) && /(mais|menos|vezes|dividido|por cento|%|metade|dobro|[+\-*/x÷])/.test(norm(text))) e.conta = text;
-    const qm = norm(text).match(/\b(depois de amanha|amanha|hoje|ontem)\b/);
+    else { const dd = nt.match(/\bdia (\d{1,2})\b/); if (dd && e.taskCommand) e.dataMarcada = 'dia ' + dd[1]; }
+    // "sexta" no começo é o nome dela; só conta como dia se aparecer de novo depois.
+    const wd = nt.replace(/^sexta\b/, '').match(/\b(segunda|terca|quarta|quinta|sexta|sabado|domingo)(?: feira)?\b/);
+    if (wd) e.diaSemana = wd[1];
+    if (!e.taskCommand && /\d/.test(text) && /(mais|menos|vezes|dividido|por cento|%|metade|dobro|[+\-*/x÷])/.test(nt)) e.conta = text;
+    const qm = nt.match(/\b(depois de amanha|amanha|hoje|ontem)\b/);
     if (qm) e.quando = qm[1];
     return e;
   }
@@ -161,6 +186,12 @@
       if (exp.alvo) ent.alvo = exp.alvo;
       return done(state, text, exp.id, 0.97, ent, exp.response ? fill(exp.response) : null, exp.action);
     }
+    // Comando de tarefa é determinístico: vence aprendido/classificação.
+    if (ent.tarefa) return done(state, text, 'add_task', 0.97, ent, null, 'add_task');
+    if (ent.taskCommand) {
+      ctx.pending = 'task';
+      return done(state, text, 'aguardando_tarefa', 0.9, ent, 'O que eu anoto?');
+    }
     // O que o Lucas ensinou vale mais que o conhecimento de fábrica.
     const toks = tokens(text);
     let bestLearned = null;
@@ -183,7 +214,7 @@
       return done(state, text, 'repetir', 0.9, ent, ctx.lastResponse);
 
     if (ctx.pending === 'task' && !/^(nao|deixa|cancela)/.test(n)) {
-      ctx.pending = null; ent.tarefa = text.trim();
+      ctx.pending = null; ent.tarefa = stripTemporal(text.trim().replace(/\.$/, '')) || text.trim();
       return done(state, text, 'add_task', 0.9, ent, null, 'add_task');
     }
     if (ctx.lastIntent === 'cansado' && /^(sim|quero|pode|anota)$/.test(n)) {
@@ -193,11 +224,14 @@
     if (ctx.lastIntent === 'list_tasks' && /^(e )?(a proxima|qual a proxima|proxima)$/.test(n))
       return done(state, text, 'next_task', 0.9, ent, null, 'next_task');
     if (ent.conta) return done(state, text, 'calc', 0.95, ent, null, 'calc');
-    if (ent.tarefa) return done(state, text, 'add_task', 0.95, ent, null, 'add_task');
 
     const rest = text.replace(/^\s*(oi+|olá|ola|eai|eae|opa|bom dia|boa tarde|boa noite)[,! ]+/i, '');
     const { intent, score } = classify(rest !== text && tokens(rest).length ? rest : text);
     if (intent && score >= 0.45 && guard(intent.id, text, ent)) {
+      if (intent.id === 'add_task' && !ent.tarefa) {
+        ctx.pending = 'task';
+        return done(state, text, 'aguardando_tarefa', score, ent, 'O que eu anoto?');
+      }
       const resp = intent.responses && intent.responses.length
         ? fill(intent.responses[Math.floor(Math.random() * intent.responses.length)]) : null;
       return done(state, text, intent.id, score, ent, resp, intent.action);

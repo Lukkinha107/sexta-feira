@@ -153,12 +153,40 @@ function findTask(alvo) {
   return i;
 }
 function dueLabel(e) {
+  const QUANDO = { hoje: 'hoje', amanha: 'amanhã', 'depois de amanha': 'depois de amanhã', ontem: 'ontem' };
+  const DIA = { segunda: 'segunda', terca: 'terça', quarta: 'quarta', quinta: 'quinta', sexta: 'sexta', sabado: 'sábado', domingo: 'domingo' };
   const parts = [];
-  if (e.quando) parts.push(e.quando);
+  if (e.quando) parts.push(QUANDO[e.quando] || e.quando);
   if (e.dataMarcada) parts.push(e.dataMarcada);
-  if (e.diaSemana) parts.push(e.diaSemana);
+  if (e.diaSemana && !e.quando) parts.push(DIA[e.diaSemana] || e.diaSemana);
   if (e.horaMarcada) parts.push('às ' + e.horaMarcada);
   return parts.join(' ');
+}
+// Data real do lembrete (ISO), pra "amanhã 9h" tocar amanhã, não hoje.
+function isoDate(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function dueDate(e) {
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  if (e.quando === 'amanha') d.setDate(d.getDate() + 1);
+  else if (e.quando === 'depois de amanha') d.setDate(d.getDate() + 2);
+  else if (e.dataMarcada) {
+    const m = e.dataMarcada.match(/(\d{1,2})(?:\/(\d{1,2})(?:\/(\d{2,4}))?)?/);
+    if (m) {
+      let y = m[3] ? +m[3] : d.getFullYear(); if (y < 100) y += 2000;
+      const cand = new Date(y, (m[2] ? +m[2] : d.getMonth() + 1) - 1, +m[1]);
+      if (!m[3] && cand < d) cand.setFullYear(cand.getFullYear() + (m[2] ? 1 : 0), m[2] ? cand.getMonth() : cand.getMonth() + 1);
+      return isoDate(cand);
+    }
+  } else if (e.diaSemana) {
+    const alvo = { domingo: 0, segunda: 1, terca: 2, quarta: 3, quinta: 4, sexta: 5, sabado: 6 }[e.diaSemana];
+    let diff = (alvo - d.getDay() + 7) % 7;
+    if (diff === 0 && e.horaMarcada) {
+      const [h, mi] = e.horaMarcada.split(':').map(Number);
+      const now = new Date();
+      if (h < now.getHours() || (h === now.getHours() && mi <= now.getMinutes())) diff = 7;
+    }
+    d.setDate(d.getDate() + diff);
+  } else if (!e.quando && !e.horaMarcada) return null;
+  return isoDate(d);
 }
 function daySummary() {
   const open = tasks.filter(t => !t.done);
@@ -183,10 +211,12 @@ function reply(text, learned) {
   const nome = (memories.find(m => /^Nome:/.test(m)) || 'Nome: Lucas').replace('Nome:', '').trim();
   const r = SextaBrain.think(text, brainState, { nome });
   if (r.action === 'calc') return tryCalc(text) || 'Não consegui fazer essa conta.';
-  if (r.action === 'add_task' && r.entities.tarefa) {
+  if (r.action === 'add_task') {
+    if (!r.entities.tarefa) { brainState.context.pending = 'task'; return 'O que eu anoto?'; }
     const due = dueLabel(r.entities);
-    if (!tasks.some(t => !t.done && norm(t.text) === norm(r.entities.tarefa)))
-      tasks.push({ text: r.entities.tarefa, done: false, due, hora: r.entities.horaMarcada || null, quando: r.entities.quando || null });
+    const data = dueDate(r.entities);
+    if (!tasks.some(t => !t.done && norm(t.text) === norm(r.entities.tarefa) && (t.dueDate || null) === data && (t.hora || null) === (r.entities.horaMarcada || null)))
+      tasks.push({ text: r.entities.tarefa, done: false, due, dueDate: data, hora: r.entities.horaMarcada || null, quando: r.entities.quando || null });
     return `Anotado: ${r.entities.tarefa}${due ? ' (' + due + ')' : ''}.`;
   }
   if (r.action === 'complete_task' || r.action === 'delete_task') {
@@ -317,7 +347,7 @@ setInterval(() => {
   const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
   let changed = false;
   for (const t of tasks) {
-    if (!t.done && !t.reminded && t.hora === hhmm && (!t.quando || t.quando === 'hoje')) {
+    if (!t.done && !t.reminded && t.hora === hhmm && (t.dueDate ? t.dueDate === isoDate(now) : (!t.quando || t.quando === 'hoje'))) {
       t.reminded = true; changed = true;
       const msg = `⏰ Lembrete: ${t.text}.`;
       messages.push({ who: 'her', text: msg }); speak(msg);
