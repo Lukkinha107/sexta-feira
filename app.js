@@ -53,7 +53,7 @@ function render() {
 // Normaliza para casar intenções sem depender de acento/caixa/pontuação.
 function norm(s) {
   return String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/[?!.,;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+    .replace(/[?!.,;:\-]+/g, ' ').replace(/\bsexta feira\b/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function learn(text) {
@@ -153,7 +153,7 @@ function reply(text, learned) {
   }
 
   // Memória / sobre o Lucas
-  if (/o que (voce )?sabe sobre mim|o que (voce )?lembra de mim|quem sou eu|sabe quem eu sou/.test(t)) return aboutLucas();
+  if (/o que (voce )?sabe (sobre|de) mim|o que (voce )?lembra de mim|quem sou eu|sabe quem eu sou/.test(t)) return aboutLucas();
   if (/o que (voce )?lembra|suas memorias|o que (voce )?aprendeu/.test(t)) return aboutLucas();
   if (/qual (e )?meu nome|como (eu )?me chamo/.test(t)) return 'Lucas.';
   if (/quem (e|eh) (a )?erika/.test(t)) return 'A Erika é sua esposa, da Lima Fest Assessoria.';
@@ -179,8 +179,8 @@ function reply(text, learned) {
     return 'Hoje é ' + new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + '.';
 
   // Saudações e conversa básica
-  const greeting = /^(eai|eae|oi|ola|opa|fala|hey|bom dia|boa tarde|boa noite)\b/.test(t);
-  const howAreYou = /tudo bem|como voce esta|como vai|beleza|tranquilo/.test(t);
+  const greeting = /^(eai+|eae|oi+|ola+|opa|fala|hey|bom dia|boa tarde|boa noite)\b/.test(t);
+  const howAreYou = /tudo bem|como (voce )?(esta|vai|anda|ta)|como esta|beleza|tranquilo/.test(t);
   if (greeting && howAreYou) return 'Eai, Lucas! Tudo bem por aqui. E você?';
   if (howAreYou) return 'Tudo bem por aqui, Lucas. E com você?';
   if (greeting) return 'Oi, Lucas! Tô aqui. O que manda?';
