@@ -1,1 +1,25 @@
-# sexta-feira
+# Sexta-feira
+
+Assistente pessoal do Lucas — PWA celular, gratuita, sem Netlify.
+
+## Fase 1 (atual)
+- Chat por texto e voz do navegador (pt-BR, ligar/desligar)
+- Memória automática local, visível e apagável
+- Tarefas/lembretes locais
+- Cálculo simples e respostas básicas
+- Instalável como PWA, funciona offline após primeiro acesso
+
+Dados ficam no aparelho (`localStorage`). Nada sai sem permissão.
+
+## Stack gratuita planejada
+- Código: GitHub (repo privado `Lukkinha107/sexta-feira`)
+- App: GitHub Pages (se o plano permitir Pages em repo privado; senão, repo público só com código, sem dados pessoais)
+- Banco/login futuros: Supabase free tier
+- Cérebro IA futuro: modelo barato/free tier com limite, só com permissão do Lucas
+- Voz: APIs do navegador, custo zero
+
+## Rodar local
+Sirva a pasta com qualquer servidor estático, ex.: `python3 -m http.server 8000`, e abra no celular/navegador.
+
+## Próximas fases
+Rotinas, calendário/e-mail com permissão, web solicitada, integrações Serafins/Violima/Lima Fest, segurança/backup.

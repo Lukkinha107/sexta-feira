@@ -1,0 +1,8 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111827"><title>Sexta-feira</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css"></head>
+<body><header><h1>Sexta-feira</h1><button id="voiceToggle">Voz: ligada</button></header>
+<nav><button data-tab="chat">Conversa</button><button data-tab="memory">Memória</button><button data-tab="tasks">Tarefas</button></nav>
+<main>
+<section id="chat"><div id="messages" aria-live="polite"></div><form id="form"><input id="input" autocomplete="off" placeholder="Fala comigo, Lucas..."><button id="mic" type="button" aria-label="Falar">🎙️</button><button>Enviar</button></form></section>
+<section id="memory" hidden><ul id="memories"></ul></section>
+<section id="tasks" hidden><form id="taskForm"><input id="taskInput" placeholder="Nova tarefa"><button>Adicionar</button></form><ul id="tasksList"></ul></section>
+</main><script src="app.js"></script></body></html>
