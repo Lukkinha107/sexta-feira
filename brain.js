@@ -64,10 +64,21 @@
     const e = {};
     const name = text.match(/meu nome (?:é|e) ([^,.]+)/i);
     if (name) e.nome = name[1].trim();
-    const task = text.match(/(?:me lembra de|anota(?: aí| ai)?|adiciona(?: uma)? tarefa|cria(?: uma)? tarefa|tarefa)[: ]+(.+)/i);
-    if (task && !/^(?:lembra|anota) que/i.test(text.trim())) e.tarefa = task[1].trim().replace(/\.$/, '');
+    const task = text.match(/(?:me lembra(?: (?:hoje|amanhã|amanha|depois de amanhã|depois de amanha))?(?: (?:às|as) \d{1,2}(?:[:h]\d{2})?h?)? de|anota(?: aí| ai)?|adiciona(?: uma)? tarefa|cria(?: uma)? tarefa|tarefa)[: ]+(.+)/i);
+    if (task && !/^(?:lembra|anota) que/i.test(text.trim()))
+      e.tarefa = task[1].trim().replace(/\.$/, '')
+        .replace(/\s+(?:hoje|amanhã|amanha|depois de amanhã|depois de amanha)(?: (?:às|as) \d{1,2}(?:[:h]\d{2})?h?)?$/i, '')
+        .replace(/\s+(?:às|as) \d{1,2}(?:[:h]\d{2})?h?$/i, '').trim();
+    const hm = norm(text).match(/\b(?:as )?(\d{1,2})h(\d{2})?\b/) || norm(text).match(/\b(\d{1,2}):(\d{2})\b/);
+    if (hm) e.horaMarcada = String(+hm[1]).padStart(2, '0') + ':' + (hm[2] || '00');
+    if (/meio dia/.test(norm(text))) e.horaMarcada = '12:00';
+    const dm = norm(text).match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+    if (dm) e.dataMarcada = dm[0];
+    const wd = norm(text).match(/\b(segunda|terca|quarta|quinta|sexta|sabado|domingo)(?: feira)?\b/);
+    if (wd && !/^sexta/.test(norm(text))) e.diaSemana = wd[1];
     if (/\d/.test(text) && /(mais|menos|vezes|dividido|por cento|%|metade|dobro|[+\-*/x÷])/.test(norm(text))) e.conta = text;
-    if (/\b(amanha|hoje|ontem)\b/.test(norm(text))) e.quando = norm(text).match(/\b(amanha|hoje|ontem)\b/)[1];
+    const qm = norm(text).match(/\b(depois de amanha|amanha|hoje|ontem)\b/);
+    if (qm) e.quando = qm[1];
     return e;
   }
 
@@ -79,6 +90,53 @@
     m = text.match(/^(?:nao|não)[,. ]+(?:era isso[,. ]*)?(?:o certo e|o certo é|responda|responde)[: ]+(.+)$/i);
     if (m && context && context.lastUser) return { pergunta: context.lastUser, resposta: m[1].trim() };
     return null;
+  }
+
+
+  // Comandos explícitos vencem classificação/aprendido: evita falso positivo
+  // tipo "apaga a tarefa X" virar adicionar tarefa.
+  function explicit(text, ent) {
+    const n = norm(text);
+    const grab = re => { const m = text.match(re); return m ? m[1].trim().replace(/\.$/, '') : null; };
+    if (/^(nao|nunca) (anota|apaga|remove|exclui|cria|adiciona|lembra)\b/.test(n))
+      return { id: 'cancelado', response: 'Beleza, não fiz nada.' };
+    let alvo;
+    if ((alvo = grab(/meu nome n[aã]o (?:é|e) (.+?)(?:,|;| (?:é|e) )/i)) || /meu nome nao e/.test(n))
+      return { id: 'corrigir_nome', action: 'correct_name', alvo: (grab(/meu nome n[aã]o (?:é|e) [^,;]+(?:,|;| (?:é|e) )(.+)$/i) || '').replace(/^(?:é|e) /i, '') || null };
+    if ((alvo = grab(/(?:apaga|remove|exclui) (?:a )?tarefa[: ]+(.+)/i)))
+      return { id: 'delete_task', action: 'delete_task', alvo };
+    if ((alvo = grab(/(?:j[aá] fiz|conclu[ií]|terminei|marca(?: como)? feito)[: ]+(.+)/i)))
+      return { id: 'complete_task', action: 'complete_task', alvo };
+    if ((alvo = grab(/(?:esquece|apaga da mem[oó]ria|remove da mem[oó]ria)(?: que)?[: ]+(.+)/i)) || /^(esquece isso|apaga essa memoria)$/.test(n))
+      return { id: 'forget', action: 'forget', alvo: alvo || '' };
+    if ((alvo = grab(/(?:cria|nova|adiciona) rotina[: ]+(.+)/i)))
+      return { id: 'rotina_add', action: 'add_routine', alvo };
+    if (/^(lembra|anota|saiba) que /.test(n))
+      return { id: 'memoria', action: 'memory', alvo: grab(/^(?:lembra|anota|saiba) que (.+)$/i) };
+    if (/^(boa noite|tchau).*(dormir|vou sair|fui)/.test(n) || /vou dormir/.test(n))
+      return { id: 'despedida', response: 'Boa noite, {nome}. Descansa!' };
+    if (/^(nao|sem|nunca) (estou|to|tou)? ?(cansado|triste|estressado|ansioso|com sono|com fome)/.test(n) || /^estou sem (sono|fome|cansaco)/.test(n))
+      return { id: 'estado_bem', response: 'Que bom, {nome}! Precisa de alguma coisa?' };
+    if (/quanto custa|qual (o )?preco/.test(n))
+      return { id: 'preco', response: 'Preço eu ainda não sei consultar. Quer que eu anote pra você verificar?' };
+    if (/^(e ai|eae|opa|oi+)$/.test(n)) return { id: 'saudacao', response: 'Eai, {nome}! Pode falar.' };
+    const pessoa = n.match(/(?:quem e|fala d[oa]) (?:o |a )?(jorge|andre|bia|beatriz|erika)\b/);
+    if (pessoa) return { id: 'pessoa', action: 'person', alvo: pessoa[1] };
+    return null;
+  }
+  // Guardas: intenção só vale se a frase realmente pergunta aquilo.
+  function guard(id, text, ent) {
+    const n = norm(text).split(' ').map(w => K().synonyms[w] || w).join(' ');
+    if (id === 'hora') return /que horas|hora atual|horas sao|que hora e|fala as hora/.test(n);
+    if (id === 'data') return /que dia|data de hoje|dia da semana|que data|hoje e que|dia e hoje/.test(n);
+    if (id === 'calc') return !!ent.conta;
+    if (id === 'resumo_dia') return /resumo|agenda|o que tenho hoje|meu dia/.test(n);
+    if (id === 'voz_liga' || id === 'voz_desliga') return /voz|quieta|falar/.test(n) && !/fala pra|fala para/.test(n);
+    if (id === 'quem_voce') return /voce|seu nome/.test(n);
+    if (id === 'ajuda') return /voce|comandos|ajuda$|me ajuda|o que sabe/.test(n);
+    if (['serafins', 'violima', 'lima_fest', 'erika', 'socios'].includes(id))
+      return /\?|fala|quem|o que|quais/.test(n) || n.split(' ').length <= 3;
+    return true;
   }
 
   // state: { learned:[{pergunta,resposta}], unknown:[], context:{} } — quem salva é o app.
@@ -98,6 +156,11 @@
       return { intent: 'ensino', score: 1, entities: ent, response: `Aprendi: quando você disser “${teach.pergunta}”, eu respondo “${teach.resposta}”.` };
     }
 
+    const exp = explicit(text, ent);
+    if (exp) {
+      if (exp.alvo) ent.alvo = exp.alvo;
+      return done(state, text, exp.id, 0.97, ent, exp.response ? fill(exp.response) : null, exp.action);
+    }
     // O que o Lucas ensinou vale mais que o conhecimento de fábrica.
     const toks = tokens(text);
     let bestLearned = null;
@@ -112,18 +175,29 @@
 
     // Contexto curto: continuações da conversa anterior.
     const n = norm(text);
-    if (ctx.lastIntent === 'data' && /^(e )?(amanha|ontem)$/.test(n))
+    if (ctx.lastIntent === 'data' && /^(e )?(depois de amanha|amanha|ontem)$/.test(n))
       return done(state, text, 'data', 0.9, ent, null, 'date', ent.quando || n.replace('e ', ''));
     if (ctx.lastIntent === 'como_esta' && /^(bem|tudo bem|otimo|tranquilo|mais ou menos|mal)$/.test(n))
       return done(state, text, 'estado_bem', 0.9, ent, 'Que bom! Precisa de alguma coisa?');
-    if (/^(repete|de novo|como)$/.test(n) && ctx.lastResponse)
+    if (/^(repete|de novo|como)( ai)?$/.test(n) && ctx.lastResponse)
       return done(state, text, 'repetir', 0.9, ent, ctx.lastResponse);
 
+    if (ctx.pending === 'task' && !/^(nao|deixa|cancela)/.test(n)) {
+      ctx.pending = null; ent.tarefa = text.trim();
+      return done(state, text, 'add_task', 0.9, ent, null, 'add_task');
+    }
+    if (ctx.lastIntent === 'cansado' && /^(sim|quero|pode|anota)$/.test(n)) {
+      ctx.pending = 'task';
+      return done(state, text, 'aguardando_tarefa', 0.9, ent, 'Manda aí: o que eu anoto?');
+    }
+    if (ctx.lastIntent === 'list_tasks' && /^(e )?(a proxima|qual a proxima|proxima)$/.test(n))
+      return done(state, text, 'next_task', 0.9, ent, null, 'next_task');
     if (ent.conta) return done(state, text, 'calc', 0.95, ent, null, 'calc');
     if (ent.tarefa) return done(state, text, 'add_task', 0.95, ent, null, 'add_task');
 
-    const { intent, score } = classify(text);
-    if (intent && score >= 0.45) {
+    const rest = text.replace(/^\s*(oi+|olá|ola|eai|eae|opa|bom dia|boa tarde|boa noite)[,! ]+/i, '');
+    const { intent, score } = classify(rest !== text && tokens(rest).length ? rest : text);
+    if (intent && score >= 0.45 && guard(intent.id, text, ent)) {
       const resp = intent.responses && intent.responses.length
         ? fill(intent.responses[Math.floor(Math.random() * intent.responses.length)]) : null;
       return done(state, text, intent.id, score, ent, resp, intent.action);

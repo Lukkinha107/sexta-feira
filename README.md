@@ -29,3 +29,9 @@ Rotinas, calendário/e-mail com permissão, web solicitada, integrações Serafi
 - `brain.js`: motor local — classificação por pontuação/similaridade, tolerante a acento, gíria e erro de digitação; contexto curto; entidades (nome, tarefa, conta, data/hora).
 - Aprendizado no aparelho: "quando eu disser X, responda Y", "aprende: X -> Y" ou correção "não, o certo é Y". Frases não entendidas vão pra fila "Frases pra revisar" na aba Memória.
 - Teste: `node test-brain.js`
+
+## Jarvis v0.01 (3 etapas de melhoria)
+- Linguagem: mais intenções (emoções, elogio, piada, pessoas, resumo do dia), gírias, saudação+pedido, contexto (pending, próxima tarefa, depois de amanhã).
+- Anti-falso-positivo: comandos explícitos prioritários (apagar/concluir/esquecer/rotina/memória), negação, guardas por intenção (hora/data/conta/resumo/voz).
+- Assistente: tarefa com data/hora e lembrete no horário (app aberto), concluir/apagar por nome, rotinas, resumo do dia, esquecer memória/aprendido, listar aprendido, corrigir nome, voz por comando.
+- Testes: `node test-brain.js` (66 casos).

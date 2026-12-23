@@ -23,6 +23,7 @@ let memories = store.get('memories', []);
 let tasks = store.get('tasks', []);
 let messages = store.get('messages', []);
 let brainState = store.get('brain', { learned: [], unknown: [], context: {} });
+let routines = store.get('routines', []);
 
 // Seed uma única vez: se o Lucas apagar uma memória depois, ela não volta.
 if (!store.get('seeded-v2', false)) {
@@ -35,6 +36,7 @@ function save() {
   store.set('tasks', tasks);
   store.set('messages', messages);
   store.set('brain', brainState);
+  store.set('routines', routines);
 }
 
 function escapeHtml(s) {
@@ -49,8 +51,10 @@ function render() {
     || '<li>Nenhuma memória ainda.</li>';
   const uq = $('#unknown'); if (uq) uq.innerHTML = brainState.unknown.map((u,i)=>`<li>${escapeHtml(u)}<button data-del-unknown="${i}">apagar</button></li>`).join('') || '<li>Nada na fila. 🎉</li>';
   $('#tasksList').innerHTML = tasks.map((t, i) =>
-    `<li><label><input type="checkbox" data-task="${i}" ${t.done ? 'checked' : ''}> ${escapeHtml(t.text)}</label><button data-del-task="${i}">apagar</button></li>`).join('')
+    `<li><label><input type="checkbox" data-task="${i}" ${t.done ? 'checked' : ''}> ${escapeHtml(t.text)}${t.due ? ' <small>(' + escapeHtml(t.due) + ')</small>' : ''}</label><button data-del-task="${i}">apagar</button></li>`).join('')
     || '<li>Nenhuma tarefa.</li>';
+  const rl = $('#routinesList');
+  if (rl) rl.innerHTML = routines.map((r, i) => `<li>${escapeHtml(r)}<button data-del-routine="${i}">apagar</button></li>`).join('') || '<li>Nenhuma rotina. Fala: “cria rotina ...”.</li>';
 }
 
 // Normaliza para casar intenções sem depender de acento/caixa/pontuação.
@@ -60,6 +64,7 @@ function norm(s) {
 }
 
 function learn(text) {
+  if (/meu nome n[aã]o/i.test(text)) return [];
   const rules = [
     [/meu nome (?:é|e) ([^,.]+)/i, m => `Nome: ${m[1].trim()}`],
     [/(?:eu )?prefiro ([^,.]+)/i, m => `Prefere ${m[1].trim()}`],
@@ -68,6 +73,8 @@ function learn(text) {
     [/trabalho (?:das|de|entre) ([^,.]+)/i, m => `Trabalha ${m[1].trim()}`],
     [/(?:eu )?moro em ([^,.]+)/i, m => `Mora em ${m[1].trim()}`],
     [/minha esposa (?:é|e|se chama) ([^,.]+)/i, m => `Esposa: ${m[1].trim()}`],
+    [/meu anivers[aá]rio (?:é|e) ([^,.]+)/i, m => `Aniversário: ${m[1].trim()}`],
+    [/(?:eu )?trabalho com ([^,.]+)/i, m => `Trabalha com ${m[1].trim()}`],
     [/(?:lembra|anota|saiba) que ([^.]+)/i, m => m[1].trim()]
   ];
   const added = [];
@@ -136,13 +143,96 @@ function aboutLucas() {
   return 'O que eu sei de você: ' + memories.join('; ') + '.';
 }
 
+
+function findTask(alvo) {
+  const a = norm(alvo || '');
+  let i = tasks.findIndex(t => !t.done && norm(t.text) === a);
+  if (i < 0) i = tasks.findIndex(t => !t.done && (norm(t.text).includes(a) || a.includes(norm(t.text))));
+  if (i < 0 && a) { const aw = a.split(' ').filter(w => w.length > 2);
+    i = tasks.findIndex(t => !t.done && aw.some(w => norm(t.text).includes(w))); }
+  return i;
+}
+function dueLabel(e) {
+  const parts = [];
+  if (e.quando) parts.push(e.quando);
+  if (e.dataMarcada) parts.push(e.dataMarcada);
+  if (e.diaSemana) parts.push(e.diaSemana);
+  if (e.horaMarcada) parts.push('às ' + e.horaMarcada);
+  return parts.join(' ');
+}
+function daySummary() {
+  const open = tasks.filter(t => !t.done);
+  const today = open.filter(t => !t.due || /hoje/.test(t.due));
+  const d = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+  let out = `Hoje é ${d}. `;
+  out += today.length ? 'Pra hoje: ' + today.map(t => t.text + (t.due ? ` (${t.due})` : '')).join('; ') + '. ' : 'Nada pendente pra hoje. ';
+  const rest = open.length - today.length;
+  if (rest > 0) out += `Mais ${rest} tarefa(s) aberta(s) pra depois. `;
+  if (routines.length) out += 'Rotinas: ' + routines.join('; ') + '.';
+  return out.trim();
+}
+const PEOPLE = {
+  jorge: 'O Jorge é seu sócio na Serafins: tráfego pago e contratação de músicos.',
+  andre: 'O André é seu sócio na Serafins: briefings e a carteira dele.',
+  bia: 'A Bia (Beatriz) é sua sócia na Serafins: marketing, plataformas e vendas.',
+  beatriz: 'A Bia (Beatriz) é sua sócia na Serafins: marketing, plataformas e vendas.',
+  erika: 'A Erika é sua esposa, da Lima Fest Assessoria.'
+};
+
 function reply(text, learned) {
   const nome = (memories.find(m => /^Nome:/.test(m)) || 'Nome: Lucas').replace('Nome:', '').trim();
   const r = SextaBrain.think(text, brainState, { nome });
   if (r.action === 'calc') return tryCalc(text) || 'Não consegui fazer essa conta.';
   if (r.action === 'add_task' && r.entities.tarefa) {
-    tasks.push({ text: r.entities.tarefa, done: false });
-    return `Anotado nas tarefas: ${r.entities.tarefa}.`;
+    const due = dueLabel(r.entities);
+    if (!tasks.some(t => !t.done && norm(t.text) === norm(r.entities.tarefa)))
+      tasks.push({ text: r.entities.tarefa, done: false, due, hora: r.entities.horaMarcada || null, quando: r.entities.quando || null });
+    return `Anotado: ${r.entities.tarefa}${due ? ' (' + due + ')' : ''}.`;
+  }
+  if (r.action === 'complete_task' || r.action === 'delete_task') {
+    const i = findTask(r.entities.alvo);
+    if (i < 0) return 'Não achei essa tarefa aberta. Fala “minhas tarefas” que eu listo.';
+    const t = tasks[i];
+    if (r.action === 'complete_task') { t.done = true; return `Feito: ${t.text}. ✔`; }
+    tasks.splice(i, 1); return `Apaguei a tarefa: ${t.text}.`;
+  }
+  if (r.action === 'next_task') {
+    const t = tasks.find(x => !x.done);
+    return t ? `Próxima: ${t.text}${t.due ? ' (' + t.due + ')' : ''}.` : 'Nenhuma tarefa aberta. 🎉';
+  }
+  if (r.action === 'day_summary') return daySummary();
+  if (r.action === 'person') return PEOPLE[r.entities.alvo] || 'Essa pessoa eu ainda não conheço.';
+  if (r.action === 'add_routine' && r.entities.alvo) {
+    if (!routines.some(x => norm(x) === norm(r.entities.alvo))) routines.push(r.entities.alvo);
+    return `Rotina criada: ${r.entities.alvo}.`;
+  }
+  if (r.action === 'list_routines')
+    return routines.length ? 'Suas rotinas: ' + routines.join('; ') + '.' : 'Nenhuma rotina ainda. Fala: “cria rotina ...”';
+  if (r.action === 'list_learned')
+    return brainState.learned.length
+      ? 'O que você me ensinou: ' + brainState.learned.map(l => `“${l.pergunta}” → “${l.resposta}”`).join('; ') + '.'
+      : 'Você ainda não me ensinou nenhuma frase. Fala: “quando eu disser X, responda Y”.';
+  if (r.action === 'forget') {
+    const a = norm(r.entities.alvo || '');
+    const before = memories.length + brainState.learned.length;
+    if (a) {
+      memories = memories.filter(m => !norm(m).includes(a) && !a.includes(norm(m).replace(/^[^:]+: /, '')));
+      brainState.learned = brainState.learned.filter(l => norm(l.pergunta) !== a);
+    }
+    return (memories.length + brainState.learned.length) < before ? 'Esquecido. 🗑️' : 'Não achei isso na minha memória.';
+  }
+  if (r.action === 'correct_name' && r.entities.alvo) {
+    memories = memories.filter(m => !/^Nome:/.test(m));
+    memories.unshift('Nome: ' + r.entities.alvo);
+    return `Corrigido: ${r.entities.alvo}.`;
+  }
+  if (r.action === 'memory')
+    return learned.length ? 'Guardado na memória: ' + learned.join('; ') + '.' : 'Guardado.';
+  if (r.action === 'voice_on' || r.action === 'voice_off') {
+    voice = r.action === 'voice_on';
+    $('#voiceToggle').textContent = 'Voz: ' + (voice ? 'ligada' : 'desligada');
+    if (!voice) window.speechSynthesis?.cancel();
+    return voice ? 'Voz ligada.' : 'Voz desligada.';
   }
   if (r.action === 'list_tasks') {
     const open = tasks.filter(x => !x.done);
@@ -155,8 +245,9 @@ function reply(text, learned) {
   if (r.action === 'date') {
     const d = new Date();
     if (r.arg === 'amanha') d.setDate(d.getDate() + 1);
+    if (r.arg === 'depois de amanha') d.setDate(d.getDate() + 2);
     if (r.arg === 'ontem') d.setDate(d.getDate() - 1);
-    const label = r.arg === 'amanha' ? 'Amanhã é ' : r.arg === 'ontem' ? 'Ontem foi ' : 'Hoje é ';
+    const label = r.arg === 'amanha' ? 'Amanhã é ' : r.arg === 'depois de amanha' ? 'Depois de amanhã é ' : r.arg === 'ontem' ? 'Ontem foi ' : 'Hoje é ';
     return label + d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + '.';
   }
   if (r.response) {
@@ -197,6 +288,7 @@ document.onclick = e => {
   if (e.target.dataset.delMemory !== undefined) { memories.splice(+e.target.dataset.delMemory, 1); save(); render(); }
   if (e.target.dataset.delUnknown !== undefined) { brainState.unknown.splice(+e.target.dataset.delUnknown, 1); save(); render(); }
   if (e.target.dataset.delTask !== undefined) { tasks.splice(+e.target.dataset.delTask, 1); save(); render(); }
+  if (e.target.dataset.delRoutine !== undefined) { routines.splice(+e.target.dataset.delRoutine, 1); save(); render(); }
 };
 document.onchange = e => {
   if (e.target.dataset.task !== undefined) { tasks[+e.target.dataset.task].done = e.target.checked; save(); }
@@ -204,7 +296,7 @@ document.onchange = e => {
 $('#voiceToggle').onclick = () => {
   voice = !voice;
   $('#voiceToggle').textContent = 'Voz: ' + (voice ? 'ligada' : 'desligada');
-  if (!voice) speechSynthesis?.cancel();
+  if (!voice) window.speechSynthesis?.cancel();
 };
 $('#mic').onclick = () => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -218,3 +310,18 @@ $('#mic').onclick = () => {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 if (!messages.length) messages.push({ who: 'her', text: 'Oi, Lucas! Sou a Sexta-feira. Fala ou digita comigo.' });
 save(); render();
+
+// Lembrete com horário: avisa na conversa quando chega a hora (app aberto).
+setInterval(() => {
+  const now = new Date();
+  const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  let changed = false;
+  for (const t of tasks) {
+    if (!t.done && !t.reminded && t.hora === hhmm && (!t.quando || t.quando === 'hoje')) {
+      t.reminded = true; changed = true;
+      const msg = `⏰ Lembrete: ${t.text}.`;
+      messages.push({ who: 'her', text: msg }); speak(msg);
+    }
+  }
+  if (changed) { save(); render(); }
+}, 20000);
