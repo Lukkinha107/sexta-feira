@@ -22,6 +22,7 @@ const SEED_MEMORIES = [
 let memories = store.get('memories', []);
 let tasks = store.get('tasks', []);
 let messages = store.get('messages', []);
+let brainState = store.get('brain', { learned: [], unknown: [], context: {} });
 
 // Seed uma única vez: se o Lucas apagar uma memória depois, ela não volta.
 if (!store.get('seeded-v2', false)) {
@@ -33,6 +34,7 @@ function save() {
   store.set('memories', memories);
   store.set('tasks', tasks);
   store.set('messages', messages);
+  store.set('brain', brainState);
 }
 
 function escapeHtml(s) {
@@ -45,6 +47,7 @@ function render() {
   $('#memories').innerHTML = memories.map((m, i) =>
     `<li>${escapeHtml(m)}<button data-del-memory="${i}">apagar</button></li>`).join('')
     || '<li>Nenhuma memória ainda.</li>';
+  const uq = $('#unknown'); if (uq) uq.innerHTML = brainState.unknown.map((u,i)=>`<li>${escapeHtml(u)}<button data-del-unknown="${i}">apagar</button></li>`).join('') || '<li>Nada na fila. 🎉</li>';
   $('#tasksList').innerHTML = tasks.map((t, i) =>
     `<li><label><input type="checkbox" data-task="${i}" ${t.done ? 'checked' : ''}> ${escapeHtml(t.text)}</label><button data-del-task="${i}">apagar</button></li>`).join('')
     || '<li>Nenhuma tarefa.</li>';
@@ -134,66 +137,35 @@ function aboutLucas() {
 }
 
 function reply(text, learned) {
-  const t = norm(text);
-
-  const calc = tryCalc(text);
-  if (calc) return calc;
-
-  // Tarefas: adicionar / listar
-  const task = text.match(/(?:me lembra de|anota(?: aí)?|adiciona(?: uma)? tarefa|cria(?: um)? lembrete|lembrete)[: ]+(.+)/i);
-  if (task && !/^(?:lembra|anota) que/i.test(text.trim())) {
-    const item = task[1].trim().replace(/\.$/, '');
-    tasks.push({ text: item, done: false });
-    return `Anotado nas tarefas: ${item}.`;
+  const nome = (memories.find(m => /^Nome:/.test(m)) || 'Nome: Lucas').replace('Nome:', '').trim();
+  const r = SextaBrain.think(text, brainState, { nome });
+  if (r.action === 'calc') return tryCalc(text) || 'Não consegui fazer essa conta.';
+  if (r.action === 'add_task' && r.entities.tarefa) {
+    tasks.push({ text: r.entities.tarefa, done: false });
+    return `Anotado nas tarefas: ${r.entities.tarefa}.`;
   }
-  if (/(quais|lista|mostra|ver).*(tarefas|lembretes)|minhas tarefas/.test(t)) {
+  if (r.action === 'list_tasks') {
     const open = tasks.filter(x => !x.done);
     return open.length ? 'Suas tarefas abertas: ' + open.map(x => x.text).join('; ') + '.'
       : 'Você não tem tarefas abertas.';
   }
-
-  // Memória / sobre o Lucas
-  if (/o que (voce )?sabe (sobre|de) mim|o que (voce )?lembra de mim|quem sou eu|sabe quem eu sou/.test(t)) return aboutLucas();
-  if (/o que (voce )?lembra|suas memorias|o que (voce )?aprendeu/.test(t)) return aboutLucas();
-  if (/qual (e )?meu nome|como (eu )?me chamo/.test(t)) return 'Lucas.';
-  if (/quem (e|eh) (a )?erika/.test(t)) return 'A Erika é sua esposa, da Lima Fest Assessoria.';
-  if (/serafins/.test(t)) return 'A Serafins é sua empresa de música ao vivo pra casamentos, com André, Bia e Jorge.';
-  if (/violima/.test(t)) return 'O Violima é seu projeto solo de violino.';
-  if (/lima fest/.test(t)) return 'A Lima Fest Assessoria é a empresa da Erika.';
-  if (/seus socios|meus socios|quem sao os socios/.test(t)) return 'Seus sócios na Serafins: André, Bia e Jorge.';
-
-  // Sobre ela / ajuda
-  if (/quem (e|eh) voce|seu nome|como voce se chama/.test(t))
-    return 'Sou a Sexta-feira, sua assistente pessoal. Ainda tô aprendendo, mas já converso, lembro, calculo e organizo tarefas.';
-  if (/o que voce (faz|sabe fazer|consegue)|ajuda|comandos|como (voce )?funciona/.test(t))
-    return 'Posso conversar, lembrar do que você me conta (“lembra que...”), anotar tarefas (“anota...”), fazer contas e responder o que sei de você. Pergunta “o que sabe sobre mim?”.';
-  if (/voce (e|eh) (uma )?(ia|robo|humana)/.test(t))
-    return 'Sou uma IA em desenvolvimento, feita pra ser sua assistente pessoal.';
-  if (/fala comigo|pode falar|usa(r)? (a )?voz/.test(t))
-    return 'Posso sim: aperta o microfone e fala, que eu respondo falando também.';
-
-  // Data e hora
-  if (/que horas|horas sao|hora atual/.test(t))
+  if (r.action === 'about_me') return aboutLucas();
+  if (r.action === 'time')
     return 'Agora são ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '.';
-  if (/que dia|data de hoje|hoje e que dia|dia da semana/.test(t))
-    return 'Hoje é ' + new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + '.';
-
-  // Saudações e conversa básica
-  const greeting = /^(eai+|eae|oi+|ola+|opa|fala|hey|bom dia|boa tarde|boa noite)\b/.test(t);
-  const howAreYou = /tudo bem|como (voce )?(esta|vai|anda|ta)|como esta|beleza|tranquilo/.test(t);
-  if (greeting && howAreYou) return 'Eai, Lucas! Tudo bem por aqui. E você?';
-  if (howAreYou) return 'Tudo bem por aqui, Lucas. E com você?';
-  if (greeting) return 'Oi, Lucas! Tô aqui. O que manda?';
-  if (/^(tudo bem|beleza|tranquilo|to bem|estou bem|bem|otimo|bem demais)$/.test(t))
-    return 'Que bom! Precisa de alguma coisa?';
-  if (/obrigad|valeu|agradeco/.test(t)) return 'De nada, Lucas!';
-  if (/tchau|ate mais|ate logo|fui/.test(t)) return 'Até mais, Lucas!';
-  if (/^(sim|pode|beleza|fechado|combinado)$/.test(t)) return 'Fechado.';
-  if (/^(nao|agora nao|deixa)$/.test(t)) return 'Beleza, deixo pra depois.';
-
+  if (r.action === 'date') {
+    const d = new Date();
+    if (r.arg === 'amanha') d.setDate(d.getDate() + 1);
+    if (r.arg === 'ontem') d.setDate(d.getDate() - 1);
+    const label = r.arg === 'amanha' ? 'Amanhã é ' : r.arg === 'ontem' ? 'Ontem foi ' : 'Hoje é ';
+    return label + d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + '.';
+  }
+  if (r.response) {
+    brainState.context.lastResponse = r.response;
+    return learned.length && r.intent !== 'ensino'
+      ? r.response + ' (Anotei: ' + learned.join('; ') + '.)' : r.response;
+  }
   if (learned.length) return 'Anotado: ' + learned.join('; ') + '.';
-
-  return 'Entendi. Ainda tô aprendendo — por enquanto respondo perguntas básicas, lembro do que você me conta, anoto tarefas e faço contas. Tenta “o que sabe sobre mim?”.';
+  return 'Entendi.';
 }
 
 function speak(text) {
@@ -223,6 +195,7 @@ document.onclick = e => {
   const tab = e.target.dataset.tab;
   if (tab) ['chat', 'memory', 'tasks'].forEach(id => $('#' + id).hidden = id !== tab);
   if (e.target.dataset.delMemory !== undefined) { memories.splice(+e.target.dataset.delMemory, 1); save(); render(); }
+  if (e.target.dataset.delUnknown !== undefined) { brainState.unknown.splice(+e.target.dataset.delUnknown, 1); save(); render(); }
   if (e.target.dataset.delTask !== undefined) { tasks.splice(+e.target.dataset.delTask, 1); save(); render(); }
 };
 document.onchange = e => {

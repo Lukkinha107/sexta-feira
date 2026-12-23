@@ -23,3 +23,9 @@ Sirva a pasta com qualquer servidor estático, ex.: `python3 -m http.server 8000
 
 ## Próximas fases
 Rotinas, calendário/e-mail com permissão, web solicitada, integrações Serafins/Violima/Lima Fest, segurança/backup.
+
+## Cérebro próprio v1 (sem API externa)
+- `brain-data.js`: conhecimento editável (intenções, exemplos, sinônimos, respostas, ações).
+- `brain.js`: motor local — classificação por pontuação/similaridade, tolerante a acento, gíria e erro de digitação; contexto curto; entidades (nome, tarefa, conta, data/hora).
+- Aprendizado no aparelho: "quando eu disser X, responda Y", "aprende: X -> Y" ou correção "não, o certo é Y". Frases não entendidas vão pra fila "Frases pra revisar" na aba Memória.
+- Teste: `node test-brain.js`

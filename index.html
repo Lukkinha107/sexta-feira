@@ -3,6 +3,6 @@
 <nav><button data-tab="chat">Conversa</button><button data-tab="memory">Memória</button><button data-tab="tasks">Tarefas</button></nav>
 <main>
 <section id="chat"><div id="messages" aria-live="polite"></div><form id="form"><input id="input" autocomplete="off" placeholder="Fala comigo, Lucas..."><button id="mic" type="button" aria-label="Falar">🎙️</button><button>Enviar</button></form></section>
-<section id="memory" hidden><ul id="memories"></ul></section>
+<section id="memory" hidden><h2>Memórias</h2><ul id="memories"></ul><h2>Frases pra revisar</h2><ul id="unknown"></ul></section>
 <section id="tasks" hidden><form id="taskForm"><input id="taskInput" placeholder="Nova tarefa"><button>Adicionar</button></form><ul id="tasksList"></ul></section>
-</main><script src="app.js"></script></body></html>
+</main><script src="brain-data.js"></script><script src="brain.js"></script><script src="app.js"></script></body></html>
