@@ -6,7 +6,7 @@ Assistente pessoal do Lucas — PWA celular, gratuita, sem Netlify.
 - Chat por texto e voz do navegador (pt-BR, ligar/desligar)
 - Memória automática local, visível e apagável
 - Tarefas/lembretes locais
-- Cálculo simples e respostas básicas
+- Cérebro de regras pt-BR: saudações, perguntas básicas, “o que sabe sobre mim?” com memórias seed (Lucas/Serafins/Violima/Lima Fest), tarefas e cálculo (expressões, %, metade/dobro)
 - Instalável como PWA, funciona offline após primeiro acesso
 
 Dados ficam no aparelho (`localStorage`). Nada sai sem permissão.
